@@ -2,6 +2,7 @@ import datetime
 import logging
 from pathlib import Path
 
+import requests
 import webuntis
 
 from ..config import Config
@@ -10,6 +11,10 @@ from .transform import build_room_mapping, period_to_event
 
 
 logger = logging.getLogger(__name__)
+
+
+class UntisConnectionError(RuntimeError):
+    """WebUntis could not be reached; the message already says why, so no traceback is needed."""
 
 
 def parse_date(date_value) -> datetime.date:
@@ -80,7 +85,18 @@ def periods_to_events(
 
 
 def get_timetable_events(config: Config) -> tuple[list[UntisEvent], datetime.date, datetime.date]:
-    """Fetch the timetable and return its events plus the first and last day it covers."""
+    """Fetch the timetable and return its events plus the first and last day it covers.
+
+    Network failures are raised as ``UntisConnectionError``.
+    """
+    try:
+        return _fetch_events(config)
+    except requests.exceptions.RequestException as e:
+        # Verbindungsabbrüche und Timeouts sind meist vorübergehend, kein Konfigurationsfehler
+        raise UntisConnectionError(f"WebUntis nicht erreichbar ({e}).") from None
+
+
+def _fetch_events(config: Config) -> tuple[list[UntisEvent], datetime.date, datetime.date]:
     with webuntis.Session(
         username=config.username,
         password=config.password,
@@ -91,6 +107,8 @@ def get_timetable_events(config: Config) -> tuple[list[UntisEvent], datetime.dat
         try:
             s.login()
             logger.info("Login erfolgreich")
+        except requests.exceptions.RequestException:
+            raise
         except Exception as e:
             logger.error(f"Login fehlgeschlagen: {e}")
             logger.info(

@@ -5,7 +5,7 @@ from pathlib import Path
 from datetime import datetime, timedelta
 
 from .config import Config
-from .core.untis_client import get_timetable_events
+from .core.untis_client import UntisConnectionError, get_timetable_events
 from .sinks import SinkError, create_sinks, write_to_sinks
 from .sinks.ical import event_fingerprint
 
@@ -71,7 +71,8 @@ def run_scheduler() -> None:
             next_run = (datetime.now() + timedelta(seconds=interval_seconds)).strftime("%Y-%m-%d %H:%M")
             logger.info(f"Nächster Lauf um {next_run} (in {config.update_interval} Minuten).")
 
-        except SinkError as e:
+        except (SinkError, UntisConnectionError) as e:
+            # Erwartete Fehler: Meldung reicht, kein Traceback
             logger.error(f"Fehler im Scheduler-Lauf: {e}")
             logger.info(f"Nächster Versuch in {config.update_interval} Minuten.")
         except Exception as e:
