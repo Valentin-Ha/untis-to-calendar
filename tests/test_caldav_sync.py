@@ -111,14 +111,14 @@ def test_unexpected_error_is_not_wrapped(failing_client):
         CalDAVSink(config).write(make_events(config), WINDOW_START, WINDOW_END)
 
 
-def test_other_dav_error_is_not_wrapped(failing_client):
+def test_other_dav_error_becomes_sink_error(failing_client):
     failing_client(DAVError(url="https://caldav.example.com", reason="Internal Server Error", status=500))
     config = make_config()
 
-    with pytest.raises(DAVError) as exc_info:
+    with pytest.raises(SinkError, match=r"meldet einen Fehler .*\. Nächster Versuch") as exc_info:
         CalDAVSink(config).write(make_events(config), WINDOW_START, WINDOW_END)
 
-    assert not isinstance(exc_info.value, SinkError)
+    assert exc_info.value.__suppress_context__
 
 
 def test_write_to_sinks_logs_rate_limit_without_traceback(failing_client, caplog):
