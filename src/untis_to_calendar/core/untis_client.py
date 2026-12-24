@@ -12,9 +12,26 @@ from .transform import build_room_mapping, period_to_event
 
 logger = logging.getLogger(__name__)
 
+# Länge des abgefragten Zeitraums ab dem Startdatum
+FETCH_DAYS = 19
+
+# Sekunden für Verbindungsaufbau und Warten auf eine Antwort
+REQUEST_TIMEOUT = (10, 30)
+
 
 class UntisConnectionError(RuntimeError):
     """WebUntis could not be reached; the message already says why, so no traceback is needed."""
+
+
+class TimeoutSession(requests.Session):
+    """HTTP session with a default timeout.
+
+    The webuntis library sets none, so a stalled connection would block the scheduler forever.
+    """
+
+    def request(self, *args, **kwargs):
+        kwargs.setdefault("timeout", REQUEST_TIMEOUT)
+        return super().request(*args, **kwargs)
 
 
 def parse_date(date_value) -> datetime.date:
@@ -31,13 +48,37 @@ def parse_date(date_value) -> datetime.date:
 
 
 def fetch_timetable(session, start_date: datetime.date) -> tuple[list, datetime.date]:
+    """Return the periods from ``start_date`` on and the last day they cover.
+
+    One request for the whole range is normally enough. Only if WebUntis rejects it (e.g. because it
+    reaches past the school year) is the range probed day by day. Network errors are raised, so that
+    a partial timetable never replaces a complete one.
+    """
+    full_end_date = start_date + datetime.timedelta(days=FETCH_DAYS)
+    try:
+        periods = session.my_timetable(start=start_date, end=full_end_date)
+    except requests.exceptions.RequestException:
+        raise
+    except Exception as e:
+        logger.debug(f"Abruf bis {full_end_date} abgelehnt, taste Zeitraum schrittweise ab: {e}")
+        return _probe_timetable(session, start_date)
+
+    if periods:
+        return periods, full_end_date
+    return [], start_date
+
+
+def _probe_timetable(session, start_date: datetime.date) -> tuple[list, datetime.date]:
+    """Extend the range day by day and keep the last non-empty result before WebUntis rejects it."""
     timetable = []
     max_future_date = start_date
 
-    for days_ahead in range(1, 20):
+    for days_ahead in range(1, FETCH_DAYS + 1):
         end_date = start_date + datetime.timedelta(days=days_ahead)
         try:
             periods = session.my_timetable(start=start_date, end=end_date)
+        except requests.exceptions.RequestException:
+            raise
         except Exception as e:
             logger.warning(f"Abruf bis {end_date} fehlgeschlagen, nutze Daten bis {max_future_date}: {e}")
             break
@@ -97,12 +138,13 @@ def get_timetable_events(config: Config) -> tuple[list[UntisEvent], datetime.dat
 
 
 def _fetch_events(config: Config) -> tuple[list[UntisEvent], datetime.date, datetime.date]:
-    with webuntis.Session(
+    with TimeoutSession() as http_session, webuntis.Session(
         username=config.username,
         password=config.password,
         school=config.school,
         server=config.server,
         useragent=config.useragent or "",
+        _http_session=http_session,
     ) as s:
         try:
             s.login()

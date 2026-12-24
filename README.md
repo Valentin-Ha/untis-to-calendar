@@ -229,6 +229,7 @@ Für den Kalenderinhalt `build_calendar()` aus `sinks/ical.py` verwenden, damit 
 ## Fehlerbehebung
 
 - **`Login fehlgeschlagen`**: `SERVER`, `SCHOOL` und `USERNAME` exakt so eintragen wie in WebUntis, ohne Leerzeichen oder Anführungszeichen-Reste. Den Server-Namen und den Schulnamen findest du in der Browser-URL nach dem Login.
+- **`WebUntis nicht erreichbar`**: Verbindungsfehler oder Zeitüberschreitung, meist eine vorübergehende Störung. Der Scheduler versucht es nach 1, 2 und 5 Minuten erneut, danach wieder im normalen Intervall (`UPDATE_INTERVAL`). Der Kalender bleibt so lange auf dem letzten Stand.
 - **`Kein aktuelles Schuljahr gefunden`**: Heute liegt in keinem in WebUntis hinterlegten Schuljahr (z. B. in den Sommerferien).
 - **`<VARIABLE> fehlt in .env`**: Eine Pflichtvariable ist leer oder die `.env` wird nicht gefunden (siehe Hinweis unter „Lokal mit Python“). Mit `MODE=caldav` ist auch `CALDAV_URL` Pflicht.
 - **Leerer Kalender**: WebUntis liefert für den Zeitraum keine Stunden, z. B. in den Ferien.
